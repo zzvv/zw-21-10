@@ -15,3 +15,11 @@ export function updateLessonRecord(id, data) {
 export function deleteLessonRecord(id) {
   return request.delete(`/lesson-records/${id}`)
 }
+
+export function getAttendanceStudents(params) {
+  return request.get('/lesson-records/attendance', { params })
+}
+
+export function batchAttendance(data) {
+  return request.post('/lesson-records/attendance/batch', data)
+}

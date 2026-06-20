@@ -3,8 +3,8 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date
 from app.core.database import get_db
-from app.models.models import LessonRecord
-from app.schemas.schemas import LessonRecordOut, LessonRecordCreate
+from app.models.models import LessonRecord, Enrollment, CourseSchedule, Course, Student
+from app.schemas.schemas import LessonRecordOut, LessonRecordCreate, AttendanceStudent, BatchAttendanceRequest, BatchAttendanceResponse
 from app.routers.auth import get_current_user, require_role
 
 router = APIRouter()
@@ -34,3 +34,66 @@ def delete_record(rid: int, db: Session = Depends(get_db), _=require_role("admin
     if not r: raise HTTPException(status_code=404, detail="记录不存在")
     db.delete(r); db.commit()
     return {"message": "记录已删除"}
+
+@router.get("/attendance", response_model=List[AttendanceStudent])
+def get_attendance_students(schedule_id: int, lesson_date: date, db: Session = Depends(get_db), _=require_role("admin", "manager", "teacher")):
+    q = db.query(Enrollment).filter(Enrollment.schedule_id == schedule_id, Enrollment.status == 'active')
+    q = q.join(Student).join(Course).join(CourseSchedule)
+    students = []
+    for e in q.all():
+        existing_record = db.query(LessonRecord).filter(
+            LessonRecord.enrollment_id == e.id,
+            LessonRecord.lesson_date == lesson_date
+        ).first()
+        if not existing_record:
+            students.append(AttendanceStudent(
+                enrollment_id=e.id,
+                student_id=e.student_id,
+                student_name=e.student.name,
+                course_name=e.course.name,
+                used_lessons=e.used_lessons,
+                total_lessons=e.total_lessons
+            ))
+    return students
+
+@router.post("/attendance/batch", response_model=BatchAttendanceResponse)
+def batch_attendance(data: BatchAttendanceRequest, db: Session = Depends(get_db), _=require_role("admin", "manager", "teacher")):
+    success_count = 0
+    failed_count = 0
+    
+    for item in data.records:
+        enrollment = db.query(Enrollment).filter(Enrollment.id == item.enrollment_id).first()
+        if not enrollment or enrollment.status != 'active':
+            failed_count += 1
+            continue
+            
+        existing_record = db.query(LessonRecord).filter(
+            LessonRecord.enrollment_id == item.enrollment_id,
+            LessonRecord.lesson_date == data.lesson_date
+        ).first()
+        
+        if existing_record:
+            failed_count += 1
+            continue
+            
+        record = LessonRecord(
+            enrollment_id=item.enrollment_id,
+            lesson_date=data.lesson_date,
+            status=item.status
+        )
+        db.add(record)
+        
+        if item.status == 'attended':
+            if enrollment.used_lessons < enrollment.total_lessons:
+                enrollment.used_lessons += 1
+                if enrollment.used_lessons >= enrollment.total_lessons:
+                    enrollment.status = "completed"
+        
+        success_count += 1
+    
+    db.commit()
+    return BatchAttendanceResponse(
+        success_count=success_count,
+        failed_count=failed_count,
+        message=f"批量签到完成，成功{success_count}人，失败{failed_count}人"
+    )

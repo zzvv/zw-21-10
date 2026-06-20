@@ -178,6 +178,28 @@ class LessonRecordCreate(BaseModel):
     content: Optional[str] = None
     homework: Optional[str] = None
 
+class AttendanceStudent(BaseModel):
+    enrollment_id: int
+    student_id: int
+    student_name: str
+    course_name: str
+    used_lessons: int
+    total_lessons: int
+
+class BatchAttendanceItem(BaseModel):
+    enrollment_id: int
+    status: str
+
+class BatchAttendanceRequest(BaseModel):
+    schedule_id: int
+    lesson_date: date
+    records: List[BatchAttendanceItem]
+
+class BatchAttendanceResponse(BaseModel):
+    success_count: int
+    failed_count: int
+    message: str
+
 class ExamRecordOut(BaseModel):
     id: int
     student_id: int
